@@ -1,13 +1,42 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
+from contextlib import asynccontextmanager
 import redis
 import math
 import time
 import uuid
+import asyncio
 
-app = FastAPI()
 r = redis.Redis(host="redis", port=6379, decode_responses=True)
 HEARTBEAT_TIMEOUT = 30  # sekundi
+REAP_INTERVAL = 5  # sekundi, koliko često proveravamo "mrtve" radnike
+
+async def reap_dead_workers():
+    while True:
+        await asyncio.sleep(REAP_INTERVAL)
+        now = time.time()
+        for chunk_key in r.scan_iter("chunk:*"):
+            chunk = r.hgetall(chunk_key)
+            if chunk.get("status") != "assigned":
+                continue
+            worker_id = chunk.get("assigned_to")
+            worker = r.hgetall(f"worker:{worker_id}")
+            last_seen = float(worker.get("last_seen", 0))
+            if now - last_seen > HEARTBEAT_TIMEOUT:
+                chunk_id = chunk_key.split(":", 1)[1]
+                job_id = chunk["job_id"]
+                print(f"[master] radnik {worker_id} nije javljao > {HEARTBEAT_TIMEOUT}s, "
+                      f"vraćam komad {chunk_id} u red čekanja")
+                r.hset(chunk_key, mapping={"status": "pending"})
+                r.rpush(f"queue:{job_id}", chunk_id)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(reap_dead_workers())
+    yield
+    task.cancel()
+
+app = FastAPI(lifespan=lifespan)
 
 class NewJob(BaseModel):
     handshake_path: str
