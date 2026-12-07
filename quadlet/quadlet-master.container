@@ -1,0 +1,17 @@
+[Unit]
+Description=DRS Master
+After=redis.service
+Requires=redis.service
+
+[Container]
+Image=localhost/drs-master
+ContainerName=master
+Network=drs-net
+PublishPort=8000:8000
+Volume=/Users/tamara/drs-projekat/data:/data
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

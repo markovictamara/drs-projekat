@@ -1,0 +1,13 @@
+[Unit]
+Description=DRS Redis
+
+[Container]
+Image=docker.io/library/redis:7-alpine
+ContainerName=redis
+Network=drs-net
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
