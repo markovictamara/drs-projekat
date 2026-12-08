@@ -8,7 +8,7 @@ Image=localhost/drs-master
 ContainerName=master
 Network=drs-net
 PublishPort=8000:8000
-Volume=/Users/tamara/drs-projekat/data:/data
+Volume=/Users/tamara/Desktop/DRS/drs-projekat/data:/data
 
 [Service]
 Restart=always

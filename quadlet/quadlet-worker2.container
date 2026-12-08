@@ -10,7 +10,7 @@ Network=drs-net
 Environment=WORKER_ID=worker-2
 Environment=MASTER_URL=http://master:8000
 Environment=PYTHONUNBUFFERED=1
-Volume=/Users/tamara/drs-projekat/data:/data
+Volume=/Users/tamara/Desktop/DRS/drs-projekat/data:/data
 
 [Service]
 Restart=always
