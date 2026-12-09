@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+<meta charset="UTF-8">
+<title>DRS Dashboard</title>
+<style>
+  body { font-family: monospace; background: #111; color: #eee; padding: 20px; }
+  h2 { color: #7fd; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 30px; }
+  th, td { border: 1px solid #444; padding: 6px 10px; text-align: left; }
+  th { background: #222; }
+  .alive { color: #7f7; }
+  .dead { color: #f77; }
+  .found { color: #ff0; }
+</style>
+</head>
+<body>
+  <h2>Radnici</h2>
+  <table id="workers"><thead><tr><th>worker_id</th><th>status</th><th>live?</th></tr></thead><tbody></tbody></table>
+
+  <h2>Poslovi</h2>
+  <table id="jobs"><thead><tr><th>job_id</th><th>task_type</th><th>status</th><th>progress</th><th>rezultat</th></tr></thead><tbody></tbody></table>
+
+<script>
+async function refresh() {
+  const workers = await (await fetch('/workers')).json();
+  const wBody = document.querySelector('#workers tbody');
+  wBody.innerHTML = workers.map(w => `
+    <tr>
+      <td>${w.worker_id}</td>
+      <td>${w.status ?? '-'}</td>
+      <td class="${w.alive ? 'alive' : 'dead'}">${w.alive ? 'ŽIV' : 'MRTAV'}</td>
+    </tr>`).join('');
+
+  const jobs = await (await fetch('/jobs')).json();
+  const jBody = document.querySelector('#jobs tbody');
+  jBody.innerHTML = jobs.map(j => `
+    <tr>
+      <td>${j.job_id}</td>
+      <td>${j.task_type ?? '-'}</td>
+      <td class="${j.status === 'found' ? 'found' : ''}">${j.status ?? '-'}</td>
+      <td>${j.done_chunks ?? 0}/${j.num_chunks ?? '?'}</td>
+      <td>${j.password ?? j.findings ?? '-'}</td>
+    </tr>`).join('');
+}
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

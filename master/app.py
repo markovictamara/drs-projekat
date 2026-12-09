@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
+from fastapi.staticfiles import StaticFiles
 import redis
 import math
 import time
@@ -75,6 +76,29 @@ def get_job(job_id: str):
         job["findings"] = r.lrange(f"job:{job_id}:findings", 0, -1)
     return job
 
+@app.get("/jobs")
+def list_jobs():
+    jobs = []
+    for job_key in r.scan_iter("job:*"):
+        job_id = job_key.split(":", 1)[1]
+        job = r.hgetall(job_key)
+        job["job_id"] = job_id
+        jobs.append(job)
+    return jobs
+
+
+@app.get("/workers")
+def list_workers():
+    workers = []
+    for worker_key in r.scan_iter("worker:*"):
+        worker_id = worker_key.split(":", 1)[1]
+        worker = r.hgetall(worker_key)
+        last_seen = float(worker.get("last_seen", 0))
+        worker["worker_id"] = worker_id
+        worker["alive"] = (time.time() - last_seen) < HEARTBEAT_TIMEOUT
+        workers.append(worker)
+    return workers
+
 @app.post("/workers/register")
 def register_worker(worker_id: str):
     r.hset(f"worker:{worker_id}", mapping={"last_seen": time.time(), "status": "idle"})
@@ -126,3 +150,5 @@ def submit_result(worker_id: str, result: Result):
         if int(job.get("done_chunks", 0)) >= int(job.get("num_chunks", 0)):
             r.hset(f"job:{job_id}", "status", "done")
     return {"ok": True}
+
+app.mount("/dashboard", StaticFiles(directory="static", html=True), name="dashboard")
