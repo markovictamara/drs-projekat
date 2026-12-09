@@ -9,7 +9,7 @@ import asyncio
 
 r = redis.Redis(host="redis", port=6379, decode_responses=True)
 HEARTBEAT_TIMEOUT = 30  # sekundi
-REAP_INTERVAL = 5  # sekundi, koliko često proveravamo "mrtve" radnike
+REAP_INTERVAL = 5  # sekundi
 
 async def reap_dead_workers():
     while True:
@@ -39,33 +39,40 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 class NewJob(BaseModel):
-    handshake_path: str
-    wordlist_path: str
+    task_type: str = "wpa_crack"       # "wpa_crack" ili "port_scan"
+    input_list_path: str               # generička lista stavki (wordlist ili lista meta)
+    target_path: str | None = None     # npr. handshake fajl za wpa_crack; nije potreban za port_scan
     chunk_size: int = 50000
 
 @app.post("/jobs")
 def create_job(job: NewJob):
     job_id = str(uuid.uuid4())
-    with open(job.wordlist_path) as f:
+    with open(job.input_list_path) as f:
         total_lines = sum(1 for _ in f)
     num_chunks = math.ceil(total_lines / job.chunk_size)
     for i in range(num_chunks):
         chunk_id = f"{job_id}:{i}"
         r.hset(f"chunk:{chunk_id}", mapping={
             "job_id": job_id,
-            "handshake_path": job.handshake_path,
-            "wordlist_path": job.wordlist_path,
+            "task_type": job.task_type,
+            "target_path": job.target_path or "",
+            "input_list_path": job.input_list_path,
             "skip": i * job.chunk_size,
             "limit": job.chunk_size,
             "status": "pending",
         })
         r.rpush(f"queue:{job_id}", chunk_id)
-    r.hset(f"job:{job_id}", mapping={"status": "running", "num_chunks": num_chunks, "done_chunks": 0})
+    r.hset(f"job:{job_id}", mapping={
+        "status": "running", "task_type": job.task_type,
+        "num_chunks": num_chunks, "done_chunks": 0,
+    })
     return {"job_id": job_id, "num_chunks": num_chunks}
 
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str):
     job = r.hgetall(f"job:{job_id}")
+    if job.get("task_type") == "port_scan":
+        job["findings"] = r.lrange(f"job:{job_id}:findings", 0, -1)
     return job
 
 @app.post("/workers/register")
@@ -87,8 +94,9 @@ def get_task(worker_id: str):
             r.hset(f"chunk:{chunk_id}", mapping=chunk)
             return {
                 "chunk_id": chunk_id,
-                "handshake_path": chunk["handshake_path"],
-                "wordlist_path": chunk["wordlist_path"],
+                "task_type": chunk["task_type"],
+                "target_path": chunk["target_path"],
+                "input_list_path": chunk["input_list_path"],
                 "skip": chunk["skip"],
                 "limit": chunk["limit"],
             }
@@ -97,7 +105,7 @@ def get_task(worker_id: str):
 class Result(BaseModel):
     chunk_id: str
     found: bool
-    password: str | None = None
+    details: str | None = None
 
 @app.post("/workers/{worker_id}/result")
 def submit_result(worker_id: str, result: Result):
@@ -105,8 +113,16 @@ def submit_result(worker_id: str, result: Result):
     if chunk.get("status") == "done":
         return {"ok": True, "note": "already recorded, ignored"}  # idempotentnost
     job_id = chunk["job_id"]
+    task_type = chunk.get("task_type", "wpa_crack")
     r.hset(f"chunk:{result.chunk_id}", "status", "done")
     r.hincrby(f"job:{job_id}", "done_chunks", 1)
-    if result.found:
-        r.hset(f"job:{job_id}", mapping={"status": "found", "password": result.password})
+    if task_type == "wpa_crack":
+        if result.found:
+            r.hset(f"job:{job_id}", mapping={"status": "found", "password": result.details})
+    elif task_type == "port_scan":
+        if result.found and result.details:
+            r.rpush(f"job:{job_id}:findings", result.details)
+        job = r.hgetall(f"job:{job_id}")
+        if int(job.get("done_chunks", 0)) >= int(job.get("num_chunks", 0)):
+            r.hset(f"job:{job_id}", "status", "done")
     return {"ok": True}
