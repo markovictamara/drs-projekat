@@ -5,6 +5,7 @@ Description=DRS Redis
 Image=docker.io/library/redis:7-alpine
 ContainerName=redis
 Network=drs-net
+Volume=/Users/tamara/Desktop/DRS/drs-projekat/data/redis-data:/data
 
 [Service]
 Restart=always
