@@ -134,8 +134,9 @@ class Result(BaseModel):
 @app.post("/workers/{worker_id}/result")
 def submit_result(worker_id: str, result: Result):
     chunk = r.hgetall(f"chunk:{result.chunk_id}")
-    if chunk.get("status") == "done":
-        return {"ok": True, "note": "already recorded, ignored"}  # idempotentnost
+    claimed = r.hsetnx(f"chunk:{result.chunk_id}", "claimed", "1")
+    if not claimed:
+        return {"ok": True, "note": "already recorded, ignored"}
     job_id = chunk["job_id"]
     task_type = chunk.get("task_type", "wpa_crack")
     r.hset(f"chunk:{result.chunk_id}", "status", "done")
